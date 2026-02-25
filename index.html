@@ -1,0 +1,288 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <link rel="apple-touch-icon" href="https://cdn-icons-png.flaticon.com/512/124/124034.png">
+    <link rel="manifest" href="manifest.json">
+
+
+    <title>WhatsAppik</title>
+    <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-app.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-auth.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-database.js"></script>
+    <style>
+        :root { --main: #075e54; --bg: #e5ddd5; --light: #dcf8c6; --danger: #ef5350; }
+        * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+        
+        body, html { 
+            margin: 0; padding: 0; 
+            height: 100dvh; width: 100vw; 
+            background: #000; overflow: hidden; 
+            position: fixed; 
+        }
+
+        #view { 
+            width: 100%; max-width: 500px; height: 100%; 
+            margin: 0 auto; background: #fff; 
+            display: flex; flex-direction: column; 
+        }
+        
+        header { 
+            background: var(--main); color: white; padding: 10px 15px; 
+            display: flex; justify-content: space-between; align-items: center; 
+            font-weight: bold; min-height: 60px; flex-shrink: 0;
+            padding-top: env(safe-area-inset-top);
+        }
+        header .btns { display: flex; gap: 5px; }
+        header button { background: rgba(255,255,255,0.2); border: none; color: white; padding: 6px 10px; border-radius: 6px; font-size: 11px; }
+
+        .stats-bar { background: #054d44; color: #ccc; font-size: 10px; padding: 5px 15px; display: flex; justify-content: space-between; flex-shrink: 0; }
+
+        .scroll-box { 
+            flex-grow: 1; overflow-y: auto; 
+            -webkit-overflow-scrolling: touch; 
+            padding: 15px; display: flex; flex-direction: column; gap: 10px; 
+        }
+        
+        .input-bar { 
+            padding: 10px; background: #f9f9f9; 
+            display: flex; flex-direction: column; gap: 8px; 
+            border-top: 1px solid #ddd; flex-shrink: 0;
+            padding-bottom: calc(10px + env(safe-area-inset-bottom)); 
+        }
+        .row { display: flex; gap: 8px; width: 100%; align-items: center; }
+        
+        input { 
+            flex: 1; padding: 12px 15px; border: 1px solid #ccc; 
+            border-radius: 22px; outline: none; font-size: 16px; 
+            background: #fff; -webkit-appearance: none; 
+        }
+
+        .btn-send { 
+            background: var(--main); color: white; border: none; 
+            width: 44px; height: 44px; border-radius: 50%; 
+            font-size: 18px; flex-shrink: 0; 
+            display: flex; align-items: center; justify-content: center; 
+        }
+        .btn-send:disabled { background: #ccc; }
+
+        .msg { padding: 10px 14px; border-radius: 12px; max-width: 85%; word-wrap: break-word; box-shadow: 0 1px 1px rgba(0,0,0,0.1); }
+        .msg.my { align-self: flex-end; background: var(--light); border-bottom-right-radius: 2px; }
+        .msg.ot { align-self: flex-start; background: white; border-bottom-left-radius: 2px; }
+        .msg b { display: block; font-size: 11px; color: var(--main); margin-bottom: 3px; }
+        .msg i { display: block; font-size: 9px; color: #888; text-align: right; margin-top: 4px; font-style: normal; }
+        .msg img { width: 100%; max-width: 300px; border-radius: 8px; display: block; margin: 5px 0; }
+
+        .item { padding: 16px; border-bottom: 1px solid #eee; display: flex; justify-content: space-between; align-items: center; cursor: pointer; }
+        .auth-form { padding: 30px; display: flex; flex-direction: column; gap: 15px; }
+        .auth-form button { padding: 16px; background: var(--main); color: white; border: none; border-radius: 10px; font-weight: bold; }
+        #char-count { font-size: 10px; color: #888; margin-left: 10px; }
+    </style>
+</head>
+<body>
+<div id="view"></div>
+
+<script>
+    var firebaseConfig = {
+        apiKey: "AIzaSyAmjhcBcwGAq5D51-O98DGWqVM2mDoMfIg",
+        authDomain: "my-messenger-94350.firebaseapp.com",
+        databaseURL: "https://my-messenger-94350-default-rtdb.firebaseio.com",
+        projectId: "my-messenger-94350",
+        storageBucket: "my-messenger-94350.firebasestorage.app",
+        appId: "1:866355122924:web:ab1ba6075ae381b39b4bc9"
+    };
+
+    if (!firebase.apps.length) { firebase.initializeApp(firebaseConfig); }
+    var auth = firebase.auth(), db = firebase.database();
+    var mainView = document.getElementById('view'), user = null, currentChatId = null, canSend = true;
+
+    function renderAuth() {
+        mainView.innerHTML = '<header>WhatsAppik V9.9</header><div class="auth-form">' +
+            '<input type="text" id="nick" placeholder="Ваш ник">' +
+            '<input type="password" id="pass" placeholder="Пароль">' +
+            '<button onclick="handleAuth(\'login\')">ВОЙТИ</button>' +
+            '<button onclick="handleAuth(\'reg\')" style="background:#444">РЕГИСТРАЦИЯ</button></div>';
+    }
+
+    window.handleAuth = function(mode) {
+        var n = document.getElementById('nick').value.trim(), p = document.getElementById('pass').value;
+        if(!n || p.length < 6) return alert("Ошибка ввода");
+        var e = n.toLowerCase() + "@chat.com";
+        if(mode === 'reg') auth.createUserWithEmailAndPassword(e, p).catch(function(err){alert(err.message)});
+        else auth.signInWithEmailAndPassword(e, p).catch(function(err){alert(err.message)});
+    };
+
+    function initStats() {
+        var myNick = user.email.split('@')[0].replace('.', ',');
+        db.ref('status/' + user.uid).set({ n: myNick, online: true });
+        db.ref('status/' + user.uid).onDisconnect().remove();
+        db.ref('all_users/' + user.uid).set(myNick);
+
+        db.ref('status').on('value', function(s) { 
+            var el = document.getElementById('on-cnt'); if(el) el.innerText = "В сети: " + s.numChildren();
+        });
+        db.ref('all_users').on('value', function(s) { 
+            var el = document.getElementById('all-cnt'); if(el) el.innerText = "Юзеров: " + s.numChildren();
+        });
+    }
+
+    function renderRooms() {
+        var myNick = user.email.split('@')[0].replace('.', ',');
+        db.ref('rooms').off();
+        mainView.innerHTML = '<header><span>' + myNick + '</span><div class="btns"><button onclick="deleteAccount()" style="background:var(--danger)">Удалить акк</button><button onclick="auth.signOut()">Выход</button></div></header>' +
+            '<div class="stats-bar"><span id="all-cnt">Юзеров: -</span><span id="on-cnt">В сети: -</span></div>' +
+            '<div class="input-bar"><div class="row"><input type="text" id="cTitle" placeholder="Название чата"></div>' +
+            '<div class="row"><input type="text" id="cTarget" placeholder="Ники через запятую"><button onclick="createChat()" class="btn-send">+</button></div></div>' +
+            '<div class="scroll-box" id="rooms-list"></div>';
+
+        initStats();
+
+        db.ref('rooms').on('value', function(snap) {
+            var box = document.getElementById('rooms-list'); if(!box) return;
+            box.innerHTML = "";
+            snap.forEach(function(child) {
+                var d = child.val();
+                if (d.members && d.members[myNick]) {
+                    var div = document.createElement('div');
+                    div.className = 'item';
+                    div.innerHTML = '<span># ' + d.name + '</span>' + (d.owner === user.email ? '<button onclick="event.stopPropagation(); removeRoom(\''+child.key+'\')" style="color:red; border:none; background:none; font-size:18px;">✕</button>' : '');
+                    div.onclick = function() { openChat(child.key, d.name); };
+                    box.appendChild(div);
+                }
+            });
+        });
+    }
+
+    window.createChat = function() {
+        var title = document.getElementById('cTitle').value.trim();
+        var targets = document.getElementById('cTarget').value.split(',');
+        var myNick = user.email.split('@')[0].replace('.', ',');
+        if(!title || !targets[0]) return alert("Заполни поля");
+        var members = {}; members[myNick] = true;
+        targets.forEach(function(t) { var ct = t.trim().toLowerCase().replace('.', ','); if(ct) members[ct] = true; });
+        db.ref('rooms').push({ name: title, owner: user.email, members: members });
+        document.getElementById('cTitle').value = ""; document.getElementById('cTarget').value = "";
+    };
+
+    function openChat(id, name) {
+        currentChatId = id; db.ref('rooms').off(); db.ref('msgs/' + id).off();
+        mainView.innerHTML = '<header><button onclick="renderRooms()">←</button><span>' + name + '</span><div style="width:30px"></div></header>' +
+            '<div class="scroll-box" id="msg-box" style="background:var(--bg)"></div>' +
+            '<div class="input-bar"><div id="char-count">0 / 300</div><div class="row">' +
+            '<input type="file" id="pInp" accept="image/*" style="display:none" onchange="handleImg(this)">' +
+            '<button onclick="document.getElementById(\'pInp\').click()" style="background:none; border:none; font-size:20px;">🖼️</button>' +
+            '<input type="text" id="mInp" placeholder="Сообщение..." maxlength="300" oninput="updateCount(this)">' +
+            '<button id="sendBtn" onclick="sendMsg()" class="btn-send">➤</button></div></div>';
+
+                db.ref('msgs/' + id).on('child_added', function(s) {
+            var m = s.val(), box = document.getElementById('msg-box');
+            if(!box || document.getElementById(s.key)) return;
+            
+            var isMe = (m.u === user.email);
+            var div = document.createElement('div');
+            div.className = 'msg ' + (isMe ? 'my' : 'ot'); 
+            div.id = s.key;
+
+            // 1. Создаем заголовок с именем (БЕЗОПАСНО)
+            var nameTag = document.createElement('b');
+            nameTag.textContent = m.u.split('@')[0];
+            div.appendChild(nameTag);
+
+            // 2. Отрисовка контента (Защита от h1 здесь!)
+            if (m.type === 'img') {
+                var img = document.createElement('img');
+                img.src = m.t;
+                div.appendChild(img);
+            } else {
+                var textNode = document.createTextNode(m.t); // textContent или textNode убивают h1
+                div.appendChild(textNode);
+            }
+
+            // 3. Добавляем время (БЕЗОПАСНО)
+            var timeTag = document.createElement('i');
+            timeTag.textContent = new Date(m.ts).toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'});
+            div.appendChild(timeTag);
+
+            if(isMe) div.onclick = function() { 
+                if(confirm("Удалить сообщение?")) db.ref('msgs/'+id+'/'+s.key).remove(); 
+            };
+            
+            box.appendChild(div); 
+            box.scrollTop = box.scrollHeight;
+            checkCleanup(id);
+        });
+        db.ref('msgs/' + id).on('child_removed', function(s) { var el = document.getElementById(s.key); if(el) el.remove(); });
+    }
+
+    window.updateCount = function(el) { document.getElementById('char-count').innerText = el.value.length + " / 300"; };
+
+    window.handleImg = function(el) {
+        if(!canSend) return alert("Подождите 3 сек.");
+        var file = el.files[0]; if(!file) return;
+        var reader = new FileReader();
+        reader.onload = function(e) {
+            var img = new Image();
+            img.onload = function() {
+                var canvas = document.createElement('canvas'), ctx = canvas.getContext('2d');
+                var sw = 400, sh = img.height * (400 / img.width);
+                canvas.width = sw; canvas.height = sh;
+                ctx.drawImage(img, 0, 0, sw, sh);
+                var base64 = canvas.toDataURL('image/jpeg', 0.5);
+                if(base64.length > 60000) return alert("Слишком большое фото");
+                pushMsg(base64, 'img');
+            };
+            img.src = e.target.result;
+        };
+        reader.readAsDataURL(file);
+    };
+
+    window.sendMsg = function() {
+        var inp = document.getElementById('mInp');
+        var val = inp.value.trim();
+        if(val && currentChatId && canSend) {
+            pushMsg(val, 'text');
+            inp.value = ""; updateCount(inp);
+        }
+    };
+
+    function pushMsg(val, type) {
+        var btn = document.getElementById('sendBtn'), inp = document.getElementById('mInp');
+        canSend = false; if(btn) btn.disabled = true; if(inp) inp.disabled = true;
+        
+        db.ref('msgs/' + currentChatId).push({ u: user.email, t: val, ts: Date.now(), type: type });
+        
+        setTimeout(function() { 
+            canSend = true; 
+            if(btn) btn.disabled = false; 
+            if(inp) { inp.disabled = false; inp.focus(); }
+        }, 3000); // ТВОЯ ЗАДЕРЖКА 3 СЕКУНДЫ
+    }
+
+    function checkCleanup(id) {
+        db.ref('msgs/' + id).once('value', function(snap) {
+            if(snap.numChildren() > 300) {
+                var count = 0, toDel = snap.numChildren() - 100;
+                snap.forEach(function(child) { if(count < toDel) { db.ref('msgs/'+id+'/'+child.key).remove(); count++; } });
+            }
+        });
+    }
+
+    window.deleteAccount = function() { if(confirm("Удалить акк?")) auth.currentUser.delete().catch(function(){alert("Перезайдите")}); };
+    window.removeRoom = function(id) { if(confirm("Удалить чат?")) { db.ref('msgs/'+id).remove(); db.ref('rooms/'+id).remove(); } };
+
+    auth.onAuthStateChanged(function(u) { user = u; if(u) renderRooms(); else renderAuth(); });
+    if ('serviceWorker' in navigator) {
+     navigator.serviceWorker.register('sw.js')
+      .then(() => console.log("Service Worker зарегистрирован!"));
+    }
+    
+    
+    
+
+</script>
+</body>
+</html>
+
